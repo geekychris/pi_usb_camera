@@ -7,12 +7,15 @@ frame to all connected viewers via a Condition — N viewers cost the same
 as one, since the camera is only opened once.
 """
 import argparse
+import base64
+import hmac
+import ipaddress
 import os
 import signal
 import subprocess
 import sys
 import threading
-from flask import Flask, Response, abort
+from flask import Flask, Response, abort, request
 
 app = Flask(__name__)
 
@@ -107,6 +110,59 @@ class CameraBroker:
 broker: CameraBroker | None = None
 
 
+def _credentials():
+    """(user, password, token) from the environment; empty string = unset."""
+    return (
+        os.environ.get("CAMERA_USER", ""),
+        os.environ.get("CAMERA_PASSWORD", ""),
+        os.environ.get("CAMERA_TOKEN", ""),
+    )
+
+
+def _have_credentials():
+    user, password, token = _credentials()
+    return bool(token) or bool(user and password)
+
+
+def _is_loopback(host):
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _authorized():
+    user, password, token = _credentials()
+    header = request.headers.get("Authorization", "")
+    scheme, _, value = header.partition(" ")
+    scheme = scheme.lower()
+    if token and scheme == "bearer" and hmac.compare_digest(value.strip(), token):
+        return True
+    if user and password and scheme == "basic":
+        try:
+            u, _, p = base64.b64decode(value.strip()).decode("utf-8").partition(":")
+        except ValueError:
+            return False
+        # Evaluate both comparisons so timing does not reveal which was wrong.
+        ok_u = hmac.compare_digest(u.encode(), user.encode())
+        ok_p = hmac.compare_digest(p.encode(), password.encode())
+        return ok_u and ok_p
+    return False
+
+
+@app.before_request
+def _require_auth():
+    # Only enforced when credentials are configured (required for non-loopback binds).
+    if _have_credentials() and not _authorized():
+        return Response(
+            "authentication required\n",
+            401,
+            {"WWW-Authenticate": 'Basic realm="pi-camera"'},
+        )
+
+
 @app.route("/")
 def index():
     assert broker is not None
@@ -165,12 +221,21 @@ def snapshot():
 def main():
     global broker
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="bind address (default 127.0.0.1); non-loopback requires "
+                         "CAMERA_TOKEN or CAMERA_USER+CAMERA_PASSWORD")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--device", default=os.environ.get("CAMERA_DEVICE", "/dev/video0"))
     ap.add_argument("--resolution", default=os.environ.get("CAMERA_RES", "1280x720"))
     ap.add_argument("--framerate", type=int, default=int(os.environ.get("CAMERA_FPS", "30")))
     args = ap.parse_args()
+
+    if not _is_loopback(args.host) and not _have_credentials():
+        ap.error(
+            f"refusing to bind {args.host}: stream/control would be open to the network. "
+            "Set CAMERA_TOKEN (Bearer) or CAMERA_USER and CAMERA_PASSWORD (Basic auth), "
+            "or use --host 127.0.0.1."
+        )
 
     broker = CameraBroker(args.device, args.resolution, args.framerate)
     broker.start()

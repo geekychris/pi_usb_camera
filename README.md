@@ -113,6 +113,17 @@ Environment variables, read by the Pi scripts (`snapshot.sh`, `record.sh`,
 | `CAMERA_DEVICE` | `/dev/video0`  | V4L2 device path              |
 | `CAMERA_RES`    | `1280x720` (stream) / `1920x1080` (still/record) | resolution |
 | `CAMERA_FPS`    | `30`           | server stream framerate       |
+| `CAMERA_TOKEN`  | *(unset)*      | server auth: `Authorization: Bearer <token>` |
+| `CAMERA_USER` / `CAMERA_PASSWORD` | *(unset)* | server auth: HTTP Basic |
+
+The server binds `127.0.0.1` by default. To expose it on the network pass
+`--host 0.0.0.0` (or a specific address) **and** set `CAMERA_TOKEN` or
+`CAMERA_USER`+`CAMERA_PASSWORD`; without credentials a non-loopback bind is
+refused. When credentials are set, all routes require them
+(`curl -u user:pass http://host:8080/snapshot.jpg`). Note that Basic/Bearer
+credentials travel unencrypted over plain HTTP; use a trusted LAN or a tunnel.
+For the systemd service, add `Environment=CAMERA_TOKEN=...` and
+`--host 0.0.0.0` to the unit's `ExecStart` if you want LAN access.
 
 The server also accepts CLI args that override env vars:
 
