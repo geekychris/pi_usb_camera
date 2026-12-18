@@ -1,0 +1,14 @@
+# Jenkins pr-check build for pi_usb_camera.
+# No camera/ffmpeg/Raspberry Pi is needed: the tests monkeypatch the hardware.
+# shellcheck runs at error severity and ruff at E9,F,B because the run/deploy
+# scripts and server.py must stay unchanged.
+stack: generic
+commands:
+  build: >-
+    python3 -m venv .venv
+    && .venv/bin/pip install -q -r requirements-dev.txt
+    && for f in bin/find bin/rec bin/serve bin/snap deploy.sh install.sh record.sh snapshot.sh; do bash -n "$f" || exit 1; done
+    && .venv/bin/shellcheck --severity=error bin/find bin/rec bin/serve bin/snap deploy.sh install.sh record.sh snapshot.sh
+    && .venv/bin/python -m compileall -q server.py tests
+    && .venv/bin/ruff check --select E9,F,B --no-cache .
+  test: .venv/bin/pytest -q tests

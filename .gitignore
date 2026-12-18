@@ -17,3 +17,6 @@ pi-camera.service
 # OS junk
 .DS_Store
 Thumbs.db
+.venv/
+.ruff_cache/
+.pytest_cache/
