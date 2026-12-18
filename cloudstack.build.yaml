@@ -1,19 +1,14 @@
 # Jenkins pr-check build for pi_usb_camera.
 # No camera/ffmpeg/Raspberry Pi is needed: the tests monkeypatch the hardware.
-# NOTE: schema written without access to docs/JENKINS_INTEGRATION.md; the first
-# pr-check run is the validation of the field names.
-steps:
-  - name: install
-    run: python3 -m venv .venv && .venv/bin/pip install -q -r requirements-dev.txt
-  - name: shellcheck
-    run: |
-      set -e
-      scripts="bin/find bin/rec bin/serve bin/snap deploy.sh install.sh record.sh snapshot.sh"
-      for f in $scripts; do bash -n "$f"; done
-      .venv/bin/shellcheck --severity=error $scripts
-  - name: compile
-    run: .venv/bin/python -m compileall -q server.py tests
-  - name: lint
-    run: .venv/bin/ruff check --select E9,F,B --no-cache .
-  - name: test
-    run: .venv/bin/pytest -q tests
+# shellcheck runs at error severity and ruff at E9,F,B because the run/deploy
+# scripts and server.py must stay unchanged.
+stack: generic
+commands:
+  build: >-
+    python3 -m venv .venv
+    && .venv/bin/pip install -q -r requirements-dev.txt
+    && for f in bin/find bin/rec bin/serve bin/snap deploy.sh install.sh record.sh snapshot.sh; do bash -n "$f" || exit 1; done
+    && .venv/bin/shellcheck --severity=error bin/find bin/rec bin/serve bin/snap deploy.sh install.sh record.sh snapshot.sh
+    && .venv/bin/python -m compileall -q server.py tests
+    && .venv/bin/ruff check --select E9,F,B --no-cache .
+  test: .venv/bin/pytest -q tests
